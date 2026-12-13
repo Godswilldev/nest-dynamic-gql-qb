@@ -5,4 +5,7 @@ export * from "./graphql-entity.registry";
 export * from "./auto-register-entities.util";
 export * from "./dynamic-graphql-resolve.service";
 export * from "./query-builder-from-selection.util";
+export * from "./list-relation.errors";
+export * from "./list-relation-args.util";
+export * from "./list-relation-loader.util";
 //# sourceMappingURL=index.d.ts.map

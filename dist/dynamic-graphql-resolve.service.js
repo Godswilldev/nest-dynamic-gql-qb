@@ -15,27 +15,43 @@ const common_1 = require("@nestjs/common");
 const reshape_rows_util_1 = require("./reshape-rows.util");
 const graphql_entity_registry_1 = require("./graphql-entity.registry");
 const selection_parser_util_1 = require("./selection-parser.util");
+const list_relation_loader_util_1 = require("./list-relation-loader.util");
 const query_builder_from_selection_util_1 = require("./query-builder-from-selection.util");
 let DynamicGraphqlResolveService = class DynamicGraphqlResolveService {
     constructor(dataSource) {
         this.dataSource = dataSource;
     }
+    /**
+     * Resolves a list of `entity` rows shaped by the GraphQL selection in `info`: one query for the root rows and its
+     * to-one relations, plus one batched query per requested list relation (one-to-many, many-to-many), at any depth.
+     *
+     * @typeParam A - the resolver's args, passed to `where`.
+     * @typeParam TResult - the row shape the caller expects (e.g. its GraphQL object type). Defaults to a plain record.
+     * @throws ListRelationArgumentError when a list field's `take`, `skip` or `order` is invalid (before any query).
+     * @throws UnsupportedListRelationError when a requested list relation cannot be batched (before any query).
+     */
     async resolveEntity(params) {
-        const { info, take, args, skip, order, where, entity, returnTypeName, graphqlTypeName, selectionTree: selectionTreeOverride, } = params;
+        const { info, take, args, skip, order, where, entity, returnTypeName, graphqlTypeName, entityManager, listRelationArgs, maxListTake, selectionTree: selectionTreeOverride, } = params;
         if (!graphql_entity_registry_1.GRAPHQL_ENTITY_REGISTRY.has(graphqlTypeName)) {
             graphql_entity_registry_1.GRAPHQL_ENTITY_REGISTRY.set(graphqlTypeName, entity);
         }
         const selectionTree = selectionTreeOverride ?? (0, selection_parser_util_1.getSelectionTree)(info, returnTypeName ?? graphqlTypeName);
         const hasSelection = selectionTree && Object.keys(selectionTree).length > 0;
-        const { qb, aliasMetaList, rootAlias, rootPrimaryKeyNames } = (0, query_builder_from_selection_util_1.buildQueryBuilderFromSelection)({
+        const query = (0, query_builder_from_selection_util_1.buildQueryBuilderFromSelection)({
             graphqlTypeName,
             where: where(args),
-            dataSource: this.dataSource,
+            dataSource: entityManager ? undefined : this.dataSource,
+            entityManager,
             entityClass: entity,
             selectionTree: hasSelection ? selectionTree : { id: { name: "id", alias: "id", args: {}, fieldsByTypeName: {} } },
+            ...(listRelationArgs && { listRelationArgs }),
+            ...(maxListTake !== undefined && { maxListTake }),
         });
+        const { qb, aliasMetaList, rootAlias, rootPrimaryKeyNames } = query;
         if (order && Object.keys(order).length > 0) {
-            const metadata = this.dataSource.getMetadata(entity);
+            // Metadata is schema-agnostic; use connection from entityManager or fall back to dataSource
+            const ds = entityManager?.connection ?? this.dataSource;
+            const metadata = ds.getMetadata(entity);
             for (const [propOrColumn, dir] of Object.entries(order)) {
                 const col = metadata.findColumnWithPropertyName(propOrColumn);
                 const orderColumn = col ? `${rootAlias}.${col.databaseName}` : `${rootAlias}.${propOrColumn}`;
@@ -47,7 +63,11 @@ let DynamicGraphqlResolveService = class DynamicGraphqlResolveService {
         if (skip != null)
             qb.offset(Number(skip));
         const rawRows = await qb.getRawMany();
-        return (0, reshape_rows_util_1.reshapeRawRowsToNested)(rawRows, aliasMetaList, rootAlias, rootPrimaryKeyNames);
+        const rows = (0, reshape_rows_util_1.reshapeRawRowsToNested)(rawRows, aliasMetaList, rootAlias, rootPrimaryKeyNames);
+        await (0, list_relation_loader_util_1.loadListRelations)(rows, query, entityManager ?? this.dataSource);
+        // The rows are plain objects built from the runtime selection, which TypeScript cannot relate to TResult. The
+        // caller names the shape it selected; this is the library's one cast, so callers never need their own.
+        return rows;
     }
 };
 exports.DynamicGraphqlResolveService = DynamicGraphqlResolveService;

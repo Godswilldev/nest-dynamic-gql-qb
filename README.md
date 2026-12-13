@@ -26,6 +26,7 @@ Peer dependencies: `@nestjs/common`, `@nestjs/core`, `typeorm`, `graphql`, `grap
 8. [Limitations and edge cases](#limitations-and-edge-cases)
 9. [How it works under the hood](#how-it-works-under-the-hood)
 10. [Troubleshooting](#troubleshooting)
+11. [Testing](#testing)
 
 ---
 
@@ -41,7 +42,7 @@ With a normal TypeORM `find()` or `createQueryBuilder().getMany()`, you load **e
 
 If you use a simple `find()` and then rely on **field resolvers** to load relations (e.g. `profile` on `User`), each row can trigger another query. 50 users → 1 query for users + 50 for profiles = **N+1**.
 
-**This module:** Uses a **single query** with `LEFT JOIN` for each requested relation and `addSelect` for each requested column. One round-trip to the database.
+**This module:** Uses a **single query** with `LEFT JOIN` for each requested to-one relation and `addSelect` for each requested column. Each requested **list** relation (one-to-many, many-to-many) costs exactly **one more** query for all parents together (`WHERE parent_id IN (…)`), never one per row. A request costs `1 + number of requested list relations` queries, whatever the number of rows.
 
 ### 3. Boilerplate and inconsistency
 
@@ -66,7 +67,9 @@ In short:
 3. **Runs** the query once: `getRawMany()` → flat rows with prefixed keys (e.g. `root_id`, `root_email`, `a0_firstname`).
 4. **Reshapes** the flat rows into nested objects that match the GraphQL shape (e.g. `{ id, email, profile: { firstname } }`).
 
-So: **one query, only requested data, correct nested shape.**
+5. **Loads lists**: each requested one-to-many or many-to-many relation with one more query for all parents (`WHERE parent_id IN (…)`).
+
+So: **one query plus one per requested list relation, only requested data, correct nested shape.**
 
 ---
 
@@ -77,7 +80,7 @@ For this module to work, your app should follow a few conventions.
 ### 1. TypeORM entities as source of truth
 
 - Each “thing” you want to resolve dynamically is a **TypeORM entity** (with `@Entity()`, columns, relations).
-- Relations that you want to be selectable in one query must be **OneToOne** or **ManyToOne** (single related entity). **OneToMany** is not supported (see [Limitations](#limitations-and-edge-cases)).
+- **OneToOne** and **ManyToOne** relations are joined into the root query. **OneToMany** and **ManyToMany** relations are loaded with one batched query each (see [List relations](#list-relations-one-to-many-and-many-to-many)).
 
 ### 2. GraphQL types that mirror entities
 
@@ -98,7 +101,7 @@ For this module to work, your app should follow a few conventions.
 
 ### 5. Resolver return type
 
-- Resolvers that use `resolveEntity` return a **list** of plain objects (e.g. `Record<string, unknown>[]`). You cast to your GraphQL type (e.g. `UserObject[]`) so the schema stays typed. The actual shape matches what the client requested.
+- Resolvers that use `resolveEntity` return a **list** of plain objects. Pass your GraphQL type as the second type parameter (`resolveEntity<Args, UserObject>(…)`) and the rows come back typed; no cast needed in the resolver. The actual shape matches what the client requested.
 
 ---
 
@@ -277,7 +280,7 @@ mapGraphQLFieldToProperty("AdminUserObject", "displayName", "email");
 | Parameter         | Type                              | Required | Description                                                                                                                                                 |
 | ----------------- | --------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `info`            | `GraphQLResolveInfo`              | Yes      | From `@Info()` in the resolver; used to read the selection tree.                                                                                            |
-| `entity`          | `Function` (class)                | Yes      | The TypeORM entity class (e.g. `User`).                                                                                                                     |
+| `entity`          | entity class (`EntityTarget`)     | Yes      | The TypeORM entity class (e.g. `User`).                                                                                                                     |
 | `graphqlTypeName` | `string`                          | Yes      | GraphQL type name for the root (e.g. `"UserObject"`). Must be in the registry.                                                                              |
 | `where`           | `(args: A) => object`             | Yes      | Function that returns a where object. Root keys = root **property names**; use **nested** objects for relation filters (see [Nested where](#nested-where)). |
 | `args`            | `A`                               | Yes      | Passed to `where(args)` (e.g. filter inputs).                                                                                                               |
@@ -285,6 +288,9 @@ mapGraphQLFieldToProperty("AdminUserObject", "displayName", "email");
 | `order`           | `Record<string, "ASC" \| "DESC">` | No       | Sort by root properties (e.g. `{ createdAt: "DESC" }`). Keys are property names.                                                                            |
 | `take`            | `number`                          | No       | Limit.                                                                                                                                                      |
 | `skip`            | `number`                          | No       | Offset.                                                                                                                                                     |
+| `entityManager`   | `EntityManager`                   | No       | Run on a scoped manager (e.g. a `QueryRunner` that set `search_path`). All queries of the request, list queries included, use it.                            |
+| `listRelationArgs`| `ListRelationArgsMapper`          | No       | Maps a list field's GraphQL args to `{ take, skip, order }`. Default reads args named `take`, `skip` and `order`.                                            |
+| `maxListTake`     | `number`                          | No       | Largest `take` a list field accepts. Default `100`.                                                                                                         |
 
 ### Nested where
 
@@ -345,6 +351,46 @@ const rows = await this.dynamicGraphqlResolveService.resolveEntity({
 
 ---
 
+### List relations (one-to-many and many-to-many)
+
+Request a list field and it is loaded with **one extra query per list relation**, for all parents at once:
+
+```graphql
+{
+  environments(take: 25) {          # query 1: environments, LIMIT 25, no joins to lists
+    name
+    services(order: { name: ASC }) { # query 2: services WHERE environment_id IN (…25 ids)
+      name
+      deployments(take: 3) {         # query 3: deployments WHERE service_id IN (…all service ids)
+        commitSha
+      }
+    }
+    tags { label }                   # query 4: tags JOIN environment_tags WHERE environment_id IN (…)
+  }
+}
+```
+
+- **Cost:** `1 + number of requested list relations`, at 1 row or 500. Lists never join into the root query, so the
+  root's `LIMIT`/`OFFSET` stays correct.
+- **Columns:** each list query selects the requested columns, the child's primary key and the parent key; nothing else.
+  A key selected only to link a list (for example a to-one parent's `id` that was not requested) is removed from the
+  result.
+- **Shape:** every parent gets an array; parents without children get `[]`. With many-to-many, a child linked to two
+  parents appears under both. Soft-deleted children are excluded.
+- **Arguments** on the list field (all optional; GraphQL field args):
+  - `order`: an object of the element type's field names to `ASC`/`DESC`. The primary key is appended, so the order is
+    total. Default: primary key ascending.
+  - `take`, `skip`: **per parent** (each environment gets up to `take` services), using `ROW_NUMBER()`.
+  - They are validated before any query runs: `take` must be an integer from 1 to `maxListTake` (default 100), `skip`
+    a non-negative integer, `order` keys must be columns. Otherwise `ListRelationArgumentError` is thrown; its message
+    names the field and the rule and is safe to return to a client.
+  - Different argument names? Pass `listRelationArgs: (args) => ({ take: args.first, order: args.sort })`.
+- **Unsupported:** list relations keyed by a composite key throw `UnsupportedListRelationError` before any query runs.
+
+Declare list fields in your GraphQL type as usual (e.g. `@Field(() => [ServiceObject]) services`); no field resolver is
+needed. Using `buildQueryBuilderFromSelection` directly? Run its `listRelations` with
+`loadListRelations(rows, result, dataSourceOrManager)` after reshaping.
+
 ## What to pay attention to
 
 ### 1. GraphQL type name must be in the registry
@@ -362,11 +408,11 @@ If the client asks for a field whose name is different from the entity property 
 
 ### 4. Return type and casting
 
-`resolveEntity` returns `Promise<Record<string, unknown>[]>`. Your resolver should declare the correct GraphQL return type (e.g. `UserObject[]`) and cast: `return rows as unknown as UserObject[]`. The runtime shape matches the requested selection.
+`resolveEntity<A, TResult>` returns `Promise<TResult[]>` (default `Record<string, unknown>[]`). Pass your GraphQL type as `TResult` instead of casting in the resolver: `return this.dynamic.resolveEntity<UserArgs, UserObject>({ … })`. The runtime shape matches the requested selection.
 
-### 5. Only OneToOne and ManyToOne relations
+### 5. To-one relations are joined, lists are batched
 
-Nested **collections** (OneToMany) are not supported. Only relations that are a **single** related entity (OneToOne, ManyToOne) are joined and reshaped. If you need a list (e.g. `user.projects`), you’d need a separate field resolver or a different approach.
+OneToOne and ManyToOne relations are joined into the query that loads their parent. OneToMany and ManyToMany relations are loaded by one extra query each (see [List relations](#list-relations-one-to-many-and-many-to-many)). Don't add field resolvers for them; that would bring back N+1.
 
 ### 6. Base columns on the root
 
@@ -379,7 +425,9 @@ The root entity always gets **base columns** selected (e.g. `id`, `createdAt`, `
 | Topic                             | Behaviour / limitation                                                                                                                                      |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Composite primary keys**        | Supported. Grouping uses all root PK columns.                                                                                                               |
-| **OneToMany relations**           | Not supported. Only OneToOne and ManyToOne are joined. OneToMany would duplicate root rows and require aggregation.                                         |
+| **OneToMany / ManyToMany**        | Loaded with one batched query per list relation, at any depth. Keys must be single-column (composite keys throw `UnsupportedListRelationError`).             |
+| **List keys per query**           | All parent keys go into one `IN (…)` list. PostgreSQL allows 65,535 bind parameters per statement, so keep parent sets well below that.                     |
+| **Aliased list fields**           | A field is matched by its selection key, so an aliased list field (`svc: services`) is not loaded, as with aliased columns.                                 |
 | **GraphQL unions/interfaces**     | Nested selection uses the **first** type in `fieldsByTypeName`. If different union members have different fields, only that first type’s selection is used. |
 | **Nested entity not in registry** | The relation is skipped (no join, no nested data). Register the nested type (or use overrides) so it resolves to an entity.                                 |
 | **Nested where depth**            | Only **one level** of nesting: `profile: { country: "US" }` is supported; `profile: { address: { country: "US" } }` is not.                                 |
@@ -402,6 +450,9 @@ The root entity always gets **base columns** selected (e.g. `id`, `createdAt`, `
 4. **Reshape**  
    Raw rows are grouped by root primary key (all PK columns if composite). For each group, one row is turned into a nested object: root alias → root properties, then for each child alias (from `aliasMetaList`) the same row is used to fill `relationKey: { ... }`. Result is an array of objects matching the GraphQL shape.
 
+5. **List relations**  
+   While walking the tree, each OneToMany/ManyToMany field becomes a plan (`listRelations`) with its own query, built by the same walker (so nested lists and to-one joins inside lists work) and validated up front. After the parent query runs, `loadListRelations` collects the parents' keys, runs the child query once with `IN (:...parentKeys)` (through the junction table for ManyToMany; wrapped with `ROW_NUMBER() OVER (PARTITION BY parent key)` when `take`/`skip` is set), groups the rows by parent key, reshapes them, recurses into their own lists and assigns the arrays.
+
 ---
 
 ## Troubleshooting
@@ -418,7 +469,7 @@ The root entity always gets **base columns** selected (e.g. `id`, `createdAt`, `
 
 ### Wrong or duplicate rows
 
-- This path is designed for **one root row per entity** with optional OneToOne/ManyToOne joins. If you see duplicates, check that you’re not joining a OneToMany (not supported). Grouping is by root PK; composite PKs are supported and use all PK columns.
+- The root query joins only OneToOne/ManyToOne relations, so it returns one row per root entity; lists come from their own queries. Grouping is by root PK; composite PKs are supported and use all PK columns.
 
 ### Order or where not working
 
@@ -426,7 +477,7 @@ The root entity always gets **base columns** selected (e.g. `id`, `createdAt`, `
 
 ### Type errors when returning from resolver
 
-- `resolveEntity` returns `Record<string, unknown>[]`. Cast to your GraphQL type: `return rows as unknown as UserObject[]` so TypeScript and the schema match.
+- Pass the row type: `resolveEntity<UserArgs, UserObject>(…)` returns `Promise<UserObject[]>`.
 
 ---
 
@@ -435,6 +486,22 @@ The root entity always gets **base columns** selected (e.g. `id`, `createdAt`, `
 - **Use this** when you want a **single, optimized query** for list endpoints where the client chooses which fields and relations to load.
 - **Requires**: TypeORM entities, GraphQL types that mirror them, registry (auto or manual), and field map when names differ.
 - **Provide**: `info`, `entity`, `graphqlTypeName`, `where`, `args`; optionally `order`, `take`, `skip`.
-- **Watch out**: Registry and field mapping, property names for where/order (nested where supported), OneToMany not supported, and casting the return type.
+- **Watch out**: Registry and field mapping, property names for where/order (nested where supported), list relations need single-column keys, and `take` on lists is per parent.
 
 For a full working example, see the `usersDynamic` query in `apps/admin/src/user/admin-user.resolver.ts` and the query example in the “Getting started” section above.
+
+---
+
+## Testing
+
+The tests use Jest and need a **throwaway PostgreSQL database**: they drop and rebuild its schema, so they refuse any
+database whose name doesn't contain `test`.
+
+```bash
+bun install
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/ndgq_test bun run test
+bun run typecheck && bun run lint && bun run build
+```
+
+CI (`.github/workflows/ci.yml`) runs all of these against a `postgres:16` service container. The list-relation tests
+assert the number of SQL statements per request (at 1, 50 and 500 parent rows) and the columns each statement selects.
