@@ -24,4 +24,6 @@ __exportStar(require("./query-builder-from-selection.util"), exports);
 __exportStar(require("./list-relation.errors"), exports);
 __exportStar(require("./list-relation-args.util"), exports);
 __exportStar(require("./list-relation-loader.util"), exports);
+__exportStar(require("./field-allowlist.util"), exports);
+__exportStar(require("./dynamic-graphql.constants"), exports);
 //# sourceMappingURL=index.js.map

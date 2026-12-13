@@ -5,6 +5,7 @@ exports.buildQueryBuilderFromSelection = buildQueryBuilderFromSelection;
 const graphql_entity_registry_1 = require("./graphql-entity.registry");
 const graphql_entity_registry_2 = require("./graphql-entity.registry");
 const list_relation_errors_1 = require("./list-relation.errors");
+const field_allowlist_util_1 = require("./field-allowlist.util");
 const list_relation_args_util_1 = require("./list-relation-args.util");
 const ROOT_ALIAS_DEFAULT = "root";
 const BASE_ROOT_PROPERTY_NAMES = ["id", "createdAt", "updatedAt", "deletedAt", "rowId"];
@@ -148,9 +149,12 @@ function resolveListLink(relation, field) {
     };
 }
 /** Maps `order` keys (GraphQL field names) to child columns; appends the primary key so the order is total. */
-function resolveListOrder(order, childMeta, childTypeName, field) {
+function resolveListOrder(order, childMeta, childTypeName, field, fieldAllowlist) {
     const resolved = [];
     for (const [key, direction] of Object.entries(order ?? {})) {
+        // Sorting by a hidden field would leak its values through the order of the rows.
+        if (fieldAllowlist && !(0, field_allowlist_util_1.isFieldAllowed)(fieldAllowlist, childTypeName, key))
+            throw new field_allowlist_util_1.FieldNotAllowedError(childTypeName, key);
         const column = childMeta.findColumnWithPropertyName((0, graphql_entity_registry_1.getEntityPropertyName)(childTypeName, key));
         if (!column)
             throw new list_relation_errors_1.ListRelationArgumentError(field, `"${key}" is not a sortable field`);
@@ -176,7 +180,7 @@ function resolveDataSource(params) {
  * @throws UnsupportedListRelationError when a list relation cannot be loaded as one batched query.
  */
 function buildQueryBuilderFromSelection(params) {
-    const { entityClass, graphqlTypeName, selectionTree, rootAlias = ROOT_ALIAS_DEFAULT, where = {}, rootSelect = "base-columns", listRelationArgs = list_relation_args_util_1.defaultListRelationArgsMapper, maxListTake = list_relation_args_util_1.DEFAULT_MAX_LIST_TAKE, } = params;
+    const { entityClass, graphqlTypeName, selectionTree, rootAlias = ROOT_ALIAS_DEFAULT, where = {}, rootSelect = "base-columns", listRelationArgs = list_relation_args_util_1.defaultListRelationArgsMapper, maxListTake = list_relation_args_util_1.DEFAULT_MAX_LIST_TAKE, fieldAllowlist, } = params;
     // Resolve the effective DataSource — EntityManager.connection is the underlying DataSource.
     // Metadata operations (getMetadata, relation lookups) are schema-agnostic and safe to run
     // against the global DataSource even in multi-tenant mode.
@@ -206,7 +210,7 @@ function buildQueryBuilderFromSelection(params) {
         const childMeta = relation.inverseEntityMetadata;
         const childTypeName = Object.keys(fieldNode.fieldsByTypeName ?? {})[0] ?? childMeta.name;
         const childTree = (fieldNode.fieldsByTypeName?.[childTypeName] ?? {});
-        const order = resolveListOrder(args.order, childMeta, childTypeName, field);
+        const order = resolveListOrder(args.order, childMeta, childTypeName, field, fieldAllowlist);
         const child = buildQueryBuilderFromSelection({
             // The relation decides the table; the GraphQL type name only drives field-name mapping.
             entityClass: childMeta.target,
@@ -217,6 +221,7 @@ function buildQueryBuilderFromSelection(params) {
             ...(params.entityManager ? { entityManager: params.entityManager } : { dataSource }),
             listRelationArgs,
             maxListTake,
+            ...(fieldAllowlist && { fieldAllowlist }),
         });
         const childQb = child.qb;
         const junctionAlias = childQb.escape(JUNCTION_ALIAS);

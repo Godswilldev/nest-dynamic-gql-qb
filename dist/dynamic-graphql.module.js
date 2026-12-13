@@ -13,9 +13,10 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 };
 var DynamicGraphqlModule_1;
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DynamicGraphqlModule = exports.DYNAMIC_GRAPHQL_OPTIONS = void 0;
+exports.DynamicGraphqlModule = void 0;
 const typeorm_1 = require("typeorm");
-exports.DYNAMIC_GRAPHQL_OPTIONS = "DYNAMIC_GRAPHQL_OPTIONS";
+const dynamic_graphql_constants_1 = require("./dynamic-graphql.constants");
+const field_allowlist_util_1 = require("./field-allowlist.util");
 const dynamic_graphql_resolve_service_1 = require("./dynamic-graphql-resolve.service");
 const common_1 = require("@nestjs/common");
 const auto_register_entities_util_1 = require("./auto-register-entities.util");
@@ -28,7 +29,10 @@ let DynamicGraphqlModule = DynamicGraphqlModule_1 = class DynamicGraphqlModule {
         (0, auto_register_entities_util_1.autoRegisterEntities)(this.dataSource, this.options ?? {});
     }
     static forRoot(options = {}) {
-        return { module: DynamicGraphqlModule_1, providers: [{ provide: exports.DYNAMIC_GRAPHQL_OPTIONS, useValue: options }] };
+        // Fail at boot on malformed allowlists rather than at request time.
+        if (options.fieldAllowlists !== undefined)
+            (0, field_allowlist_util_1.assertValidFieldAllowlists)(options.fieldAllowlists);
+        return { module: DynamicGraphqlModule_1, providers: [{ provide: dynamic_graphql_constants_1.DYNAMIC_GRAPHQL_OPTIONS, useValue: options }] };
     }
 };
 exports.DynamicGraphqlModule = DynamicGraphqlModule;
@@ -36,7 +40,7 @@ exports.DynamicGraphqlModule = DynamicGraphqlModule = DynamicGraphqlModule_1 = _
     (0, common_1.Global)(),
     (0, common_1.Module)({ exports: [dynamic_graphql_resolve_service_1.DynamicGraphqlResolveService], providers: [dynamic_graphql_resolve_service_1.DynamicGraphqlResolveService] }),
     __param(1, (0, common_1.Optional)()),
-    __param(1, (0, common_1.Inject)(exports.DYNAMIC_GRAPHQL_OPTIONS)),
+    __param(1, (0, common_1.Inject)(dynamic_graphql_constants_1.DYNAMIC_GRAPHQL_OPTIONS)),
     __metadata("design:paramtypes", [typeorm_1.DataSource, Object])
 ], DynamicGraphqlModule);
 //# sourceMappingURL=dynamic-graphql.module.js.map

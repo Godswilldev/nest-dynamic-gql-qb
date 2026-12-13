@@ -3,6 +3,22 @@
 All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - unreleased
+
+### Added
+- **Field allowlists per role.** `DynamicGraphqlModule.forRoot({ fieldAllowlists: { ROLE: { GraphqlType: [fields] } } })`
+  plus `role` on `resolveEntity`, or a per-call `fieldAllowlist`. Every selected field is checked before any query
+  runs: real field names (aliases cannot hide a field), every type of a union, to-one and list relations at any depth,
+  and list `order` keys. A field outside the allowlist throws `FieldNotAllowedError`.
+- Fails closed once allowlists are in play: a missing or unknown role, or a role passed when none are configured,
+  throws `MissingFieldAllowlistError`. Malformed allowlists throw a `TypeError` from `forRoot` at boot.
+- `assertSelectionAllowed`, `resolveFieldAllowlist`, `isFieldAllowed` and `assertValidFieldAllowlists` are exported.
+
+### Changed
+- `DYNAMIC_GRAPHQL_OPTIONS` moved to its own file (still exported from the package root). `DynamicGraphqlResolveService`
+  takes the module options as an optional second constructor argument.
+- Without any allowlist configured or passed, behaviour is unchanged.
+
 ## [1.1.0] - unreleased
 
 ### Added

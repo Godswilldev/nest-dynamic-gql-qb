@@ -2,6 +2,7 @@ import { buildSchema, graphql, type ExecutionResult, type GraphQLResolveInfo } f
 import type { DataSource } from "typeorm";
 import { autoRegisterEntities } from "../../src/auto-register-entities.util";
 import { DynamicGraphqlResolveService } from "../../src/dynamic-graphql-resolve.service";
+import type { FieldAllowlist } from "../../src/field-allowlist.util";
 import { Country } from "../fixtures/country.entity";
 import { Environment } from "../fixtures/environment.entity";
 import { Region } from "../fixtures/region.entity";
@@ -88,18 +89,30 @@ export interface HarnessRun {
   readonly raw: ReadonlyArray<Record<string, unknown>>;
 }
 
+/** Who is asking: passed to every resolveEntity call of a run. */
+export interface AccessOptions {
+  readonly role?: string;
+  readonly fieldAllowlist?: FieldAllowlist;
+}
+
 export interface GraphqlHarness {
   readonly dataSource: DataSource;
   readonly service: DynamicGraphqlResolveService;
-  run(source: string, variableValues?: Record<string, unknown>): Promise<HarnessRun>;
+  run(source: string, variableValues?: Record<string, unknown>, access?: AccessOptions): Promise<HarnessRun>;
   close(): Promise<void>;
 }
 
-export async function createGraphqlHarness(): Promise<GraphqlHarness> {
+export interface GraphqlHarnessOptions {
+  /** Builds the service under test (e.g. through a Nest module); default `new DynamicGraphqlResolveService(dataSource)`. */
+  readonly createService?: (dataSource: DataSource) => Promise<DynamicGraphqlResolveService>;
+}
+
+export async function createGraphqlHarness(options: GraphqlHarnessOptions = {}): Promise<GraphqlHarness> {
   const recorder = new QueryRecorder();
   const dataSource = await createTestDataSource(recorder);
   autoRegisterEntities(dataSource);
-  const service = new DynamicGraphqlResolveService(dataSource);
+  const service = options.createService ? await options.createService(dataSource) : new DynamicGraphqlResolveService(dataSource);
+  let access: AccessOptions = {};
   const schema = buildSchema(SCHEMA_SDL);
 
   let raw: ReadonlyArray<Record<string, unknown>> = [];
@@ -119,25 +132,27 @@ export async function createGraphqlHarness(): Promise<GraphqlHarness> {
         order: { id: "ASC" },
         take: args.take,
         skip: args.skip,
+        ...access,
       });
       return capture(rows);
     },
     countries: async (args: PageArgs, _context: unknown, info: GraphQLResolveInfo) =>
       capture(
-        await service.resolveEntity({ args, info, entity: Country, graphqlTypeName: "CountryObject", where: () => ({}), order: { id: "ASC" } }),
+        await service.resolveEntity({ args, info, entity: Country, graphqlTypeName: "CountryObject", where: () => ({}), order: { id: "ASC" }, ...access }),
       ),
     tags: async (args: PageArgs, _context: unknown, info: GraphQLResolveInfo) =>
-      capture(await service.resolveEntity({ args, info, entity: Tag, graphqlTypeName: "TagObject", where: () => ({}), order: { id: "ASC" } })),
+      capture(await service.resolveEntity({ args, info, entity: Tag, graphqlTypeName: "TagObject", where: () => ({}), order: { id: "ASC" }, ...access })),
     regions: async (args: PageArgs, _context: unknown, info: GraphQLResolveInfo) =>
-      capture(await service.resolveEntity({ args, info, entity: Region, graphqlTypeName: "RegionObject", where: () => ({}) })),
+      capture(await service.resolveEntity({ args, info, entity: Region, graphqlTypeName: "RegionObject", where: () => ({}), ...access })),
   };
 
   return {
     dataSource,
     service,
-    async run(source, variableValues) {
+    async run(source, variableValues, accessOptions = {}) {
       recorder.reset();
       raw = [];
+      access = accessOptions;
       const result = await graphql({ schema, source, rootValue, variableValues });
       return { result, queries: [...recorder.queries], raw };
     },

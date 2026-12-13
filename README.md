@@ -291,6 +291,8 @@ mapGraphQLFieldToProperty("AdminUserObject", "displayName", "email");
 | `entityManager`   | `EntityManager`                   | No       | Run on a scoped manager (e.g. a `QueryRunner` that set `search_path`). All queries of the request, list queries included, use it.                            |
 | `listRelationArgs`| `ListRelationArgsMapper`          | No       | Maps a list field's GraphQL args to `{ take, skip, order }`. Default reads args named `take`, `skip` and `order`.                                            |
 | `maxListTake`     | `number`                          | No       | Largest `take` a list field accepts. Default `100`.                                                                                                         |
+| `role`            | `string`                          | No*      | The caller's role; picks its allowlist from `forRoot({ fieldAllowlists })`. *Required once allowlists are configured.                                     |
+| `fieldAllowlist`  | `FieldAllowlist`                  | No       | Allowlist for this call only; wins over `role`.                                                                                                             |
 
 ### Nested where
 
@@ -390,6 +392,37 @@ Request a list field and it is loaded with **one extra query per list relation**
 Declare list fields in your GraphQL type as usual (e.g. `@Field(() => [ServiceObject]) services`); no field resolver is
 needed. Using `buildQueryBuilderFromSelection` directly? Run its `listRelations` with
 `loadListRelations(rows, result, dataSourceOrManager)` after reshaping.
+
+### Field allowlists per role
+
+Restrict what each role may select. Entries name **GraphQL types and fields** (what clients select):
+
+```ts
+DynamicGraphqlModule.forRoot({
+  fieldAllowlists: {
+    ADMIN: { EnvironmentObject: ["id", "name", "kind", "services"], ServiceObject: ["id", "name", "port"] },
+    VIEWER: { EnvironmentObject: ["id", "name", "services"], ServiceObject: ["name"] },
+  },
+});
+
+// in a query service, with the role from your auth/policy layer (never from client input)
+this.dynamic.resolveEntity<Args, EnvironmentObject>({ ...params, info, role: actor.role });
+```
+
+- **Checked before any query runs:** every selected field by its real name (an alias can't hide a field), every
+  possible type of a union or interface, to-one and list relations at any depth, and list `order` keys (sorting by a
+  hidden field would leak it). A type that isn't listed allows nothing; a relation must be listed on its parent type.
+  `__typename` is always allowed.
+- **Errors:** a field outside the allowlist throws `FieldNotAllowedError` (`graphqlTypeName`, `fieldName`). Map it to
+  your API's "forbidden" error.
+- **Fails closed once on:** with `fieldAllowlists` configured, a call with no role or an unknown role throws
+  `MissingFieldAllowlistError`; so does passing a `role` when nothing is configured. A new role is configuration only.
+  Malformed allowlists make `forRoot` throw a `TypeError` at boot.
+- **Per call:** `fieldAllowlist: { ... }` applies to that call only and wins over `role`.
+- **Opt-in:** with nothing configured and nothing passed, behaviour is unchanged (no enforcement).
+- **What it governs:** what a client can *select*. The returned objects still carry internal keys that were not selected
+  (the root's base columns, child primary keys); GraphQL drops them from the response. Don't hand the raw rows to a
+  client any other way.
 
 ## What to pay attention to
 

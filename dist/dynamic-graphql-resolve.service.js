@@ -8,6 +8,9 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
+var __param = (this && this.__param) || function (paramIndex, decorator) {
+    return function (target, key) { decorator(target, key, paramIndex); }
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DynamicGraphqlResolveService = void 0;
 const typeorm_1 = require("typeorm");
@@ -16,10 +19,13 @@ const reshape_rows_util_1 = require("./reshape-rows.util");
 const graphql_entity_registry_1 = require("./graphql-entity.registry");
 const selection_parser_util_1 = require("./selection-parser.util");
 const list_relation_loader_util_1 = require("./list-relation-loader.util");
+const dynamic_graphql_constants_1 = require("./dynamic-graphql.constants");
+const field_allowlist_util_1 = require("./field-allowlist.util");
 const query_builder_from_selection_util_1 = require("./query-builder-from-selection.util");
 let DynamicGraphqlResolveService = class DynamicGraphqlResolveService {
-    constructor(dataSource) {
+    constructor(dataSource, options = null) {
         this.dataSource = dataSource;
+        this.options = options;
     }
     /**
      * Resolves a list of `entity` rows shaped by the GraphQL selection in `info`: one query for the root rows and its
@@ -29,14 +35,24 @@ let DynamicGraphqlResolveService = class DynamicGraphqlResolveService {
      * @typeParam TResult - the row shape the caller expects (e.g. its GraphQL object type). Defaults to a plain record.
      * @throws ListRelationArgumentError when a list field's `take`, `skip` or `order` is invalid (before any query).
      * @throws UnsupportedListRelationError when a requested list relation cannot be batched (before any query).
+     * @throws FieldNotAllowedError when the selection (or a list `order`) uses a field outside the caller's allowlist.
+     * @throws MissingFieldAllowlistError when allowlists are configured and `role` is missing or unknown.
      */
     async resolveEntity(params) {
-        const { info, take, args, skip, order, where, entity, returnTypeName, graphqlTypeName, entityManager, listRelationArgs, maxListTake, selectionTree: selectionTreeOverride, } = params;
+        const { info, take, args, skip, order, where, entity, returnTypeName, graphqlTypeName, entityManager, listRelationArgs, maxListTake, role, fieldAllowlist: callAllowlist, selectionTree: selectionTreeOverride, } = params;
+        // Decided before anything else, so a caller without a usable allowlist never reaches the database.
+        const fieldAllowlist = (0, field_allowlist_util_1.resolveFieldAllowlist)({
+            ...(role !== undefined && { role }),
+            ...(callAllowlist && { fieldAllowlist: callAllowlist }),
+            ...(this.options?.fieldAllowlists && { fieldAllowlists: this.options.fieldAllowlists }),
+        });
         if (!graphql_entity_registry_1.GRAPHQL_ENTITY_REGISTRY.has(graphqlTypeName)) {
             graphql_entity_registry_1.GRAPHQL_ENTITY_REGISTRY.set(graphqlTypeName, entity);
         }
         const selectionTree = selectionTreeOverride ?? (0, selection_parser_util_1.getSelectionTree)(info, returnTypeName ?? graphqlTypeName);
         const hasSelection = selectionTree && Object.keys(selectionTree).length > 0;
+        if (fieldAllowlist)
+            (0, field_allowlist_util_1.assertSelectionAllowed)(selectionTree, returnTypeName ?? graphqlTypeName, fieldAllowlist);
         const query = (0, query_builder_from_selection_util_1.buildQueryBuilderFromSelection)({
             graphqlTypeName,
             where: where(args),
@@ -46,6 +62,7 @@ let DynamicGraphqlResolveService = class DynamicGraphqlResolveService {
             selectionTree: hasSelection ? selectionTree : { id: { name: "id", alias: "id", args: {}, fieldsByTypeName: {} } },
             ...(listRelationArgs && { listRelationArgs }),
             ...(maxListTake !== undefined && { maxListTake }),
+            ...(fieldAllowlist && { fieldAllowlist }),
         });
         const { qb, aliasMetaList, rootAlias, rootPrimaryKeyNames } = query;
         if (order && Object.keys(order).length > 0) {
@@ -73,6 +90,8 @@ let DynamicGraphqlResolveService = class DynamicGraphqlResolveService {
 exports.DynamicGraphqlResolveService = DynamicGraphqlResolveService;
 exports.DynamicGraphqlResolveService = DynamicGraphqlResolveService = __decorate([
     (0, common_1.Injectable)(),
-    __metadata("design:paramtypes", [typeorm_1.DataSource])
+    __param(1, (0, common_1.Optional)()),
+    __param(1, (0, common_1.Inject)(dynamic_graphql_constants_1.DYNAMIC_GRAPHQL_OPTIONS)),
+    __metadata("design:paramtypes", [typeorm_1.DataSource, Object])
 ], DynamicGraphqlResolveService);
 //# sourceMappingURL=dynamic-graphql-resolve.service.js.map

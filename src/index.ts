@@ -8,3 +8,5 @@ export * from "./query-builder-from-selection.util";
 export * from "./list-relation.errors";
 export * from "./list-relation-args.util";
 export * from "./list-relation-loader.util";
+export * from "./field-allowlist.util";
+export * from "./dynamic-graphql.constants";

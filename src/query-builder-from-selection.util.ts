@@ -8,6 +8,7 @@ import { getEntityPropertyName } from "./graphql-entity.registry";
 import { GRAPHQL_ENTITY_REGISTRY } from "./graphql-entity.registry";
 import { SelectQueryBuilder } from "typeorm/query-builder/SelectQueryBuilder";
 import { ListRelationArgumentError, UnsupportedListRelationError } from "./list-relation.errors";
+import { FieldNotAllowedError, isFieldAllowed, type FieldAllowlist } from "./field-allowlist.util";
 import {
   DEFAULT_MAX_LIST_TAKE,
   defaultListRelationArgsMapper,
@@ -259,9 +260,12 @@ function resolveListOrder(
   childMeta: EntityMetadata,
   childTypeName: string,
   field: string,
+  fieldAllowlist: FieldAllowlist | undefined,
 ): Array<{ readonly column: ColumnMetadata; readonly direction: SortDirection }> {
   const resolved: Array<{ column: ColumnMetadata; direction: SortDirection }> = [];
   for (const [key, direction] of Object.entries(order ?? {})) {
+    // Sorting by a hidden field would leak its values through the order of the rows.
+    if (fieldAllowlist && !isFieldAllowed(fieldAllowlist, childTypeName, key)) throw new FieldNotAllowedError(childTypeName, key);
     const column = childMeta.findColumnWithPropertyName(getEntityPropertyName(childTypeName, key));
     if (!column) throw new ListRelationArgumentError(field, `"${key}" is not a sortable field`);
     resolved.push({ column, direction });
@@ -291,6 +295,8 @@ interface BuildQueryOptions<T extends ObjectLiteral> {
   listRelationArgs?: ListRelationArgsMapper;
   /** Upper bound for `take` on any list relation. Default {@link DEFAULT_MAX_LIST_TAKE}. */
   maxListTake?: number;
+  /** When set, list `order` keys must be allowed fields. (Selections are checked by `assertSelectionAllowed`.) */
+  fieldAllowlist?: FieldAllowlist;
 }
 
 function resolveDataSource(params: { dataSource?: DataSource; entityManager?: EntityManager }): DataSource {
@@ -316,6 +322,7 @@ export function buildQueryBuilderFromSelection<T extends ObjectLiteral>(params: 
     rootSelect = "base-columns",
     listRelationArgs = defaultListRelationArgsMapper,
     maxListTake = DEFAULT_MAX_LIST_TAKE,
+    fieldAllowlist,
   } = params;
 
   // Resolve the effective DataSource — EntityManager.connection is the underlying DataSource.
@@ -359,7 +366,7 @@ export function buildQueryBuilderFromSelection<T extends ObjectLiteral>(params: 
     const childMeta = relation.inverseEntityMetadata;
     const childTypeName = Object.keys(fieldNode.fieldsByTypeName ?? {})[0] ?? childMeta.name;
     const childTree = (fieldNode.fieldsByTypeName?.[childTypeName] ?? {}) as SelectionTree;
-    const order = resolveListOrder(args.order, childMeta, childTypeName, field);
+    const order = resolveListOrder(args.order, childMeta, childTypeName, field, fieldAllowlist);
 
     const child = buildQueryBuilderFromSelection({
       // The relation decides the table; the GraphQL type name only drives field-name mapping.
@@ -371,6 +378,7 @@ export function buildQueryBuilderFromSelection<T extends ObjectLiteral>(params: 
       ...(params.entityManager ? { entityManager: params.entityManager } : { dataSource }),
       listRelationArgs,
       maxListTake,
+      ...(fieldAllowlist && { fieldAllowlist }),
     });
     const childQb = child.qb;
     const junctionAlias = childQb.escape(JUNCTION_ALIAS);

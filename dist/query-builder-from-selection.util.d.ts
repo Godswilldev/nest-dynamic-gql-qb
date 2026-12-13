@@ -1,6 +1,7 @@
 import { DataSource, EntityManager, EntityTarget, ObjectLiteral } from "typeorm";
 import type { SelectionTree } from "./selection-parser.util";
 import { SelectQueryBuilder } from "typeorm/query-builder/SelectQueryBuilder";
+import { type FieldAllowlist } from "./field-allowlist.util";
 import { type ListRelationArgsMapper } from "./list-relation-args.util";
 export interface AliasMeta {
     alias: string;
@@ -74,6 +75,8 @@ interface BuildQueryOptions<T extends ObjectLiteral> {
     listRelationArgs?: ListRelationArgsMapper;
     /** Upper bound for `take` on any list relation. Default {@link DEFAULT_MAX_LIST_TAKE}. */
     maxListTake?: number;
+    /** When set, list `order` keys must be allowed fields. (Selections are checked by `assertSelectionAllowed`.) */
+    fieldAllowlist?: FieldAllowlist;
 }
 /**
  * Builds the query for the root of a selection: requested columns, `leftJoin`s for to-one relations, and a plan per
