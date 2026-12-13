@@ -1,5 +1,6 @@
 import { DataSource } from "typeorm";
 import { GraphQLResolveInfo } from "graphql";
+import { type GraphqlEntityTarget } from "./graphql-entity.registry";
 import { SelectionTree } from "./selection-parser.util";
 export declare class DynamicGraphqlResolveService {
     private readonly dataSource;
@@ -8,7 +9,7 @@ export declare class DynamicGraphqlResolveService {
         args: A;
         take?: number;
         skip?: number;
-        entity: Function;
+        entity: GraphqlEntityTarget;
         returnTypeName?: string;
         graphqlTypeName: string;
         info: GraphQLResolveInfo;

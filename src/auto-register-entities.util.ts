@@ -1,8 +1,8 @@
 import { DataSource } from "typeorm";
-import { GRAPHQL_ENTITY_REGISTRY, mapGraphQLFieldToProperty } from "./graphql-entity.registry";
+import { GRAPHQL_ENTITY_REGISTRY, mapGraphQLFieldToProperty, type GraphqlEntityTarget } from "./graphql-entity.registry";
 
 export interface DynamicGraphqlModuleOptions {
-  overrides?: Record<string, Function>;
+  overrides?: Record<string, GraphqlEntityTarget>;
   fieldMap?: Record<string, Record<string, string>>;
 }
 
@@ -10,7 +10,7 @@ export function autoRegisterEntities(dataSource: DataSource, options: DynamicGra
   const { overrides = {}, fieldMap = {} } = options;
 
   for (const metadata of dataSource.entityMetadatas) {
-    const entityClass = metadata.target as Function;
+    const entityClass = metadata.target;
     if (typeof entityClass !== "function") continue;
 
     const name = metadata.name;

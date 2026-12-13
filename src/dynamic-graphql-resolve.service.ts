@@ -2,7 +2,7 @@ import { DataSource } from "typeorm";
 import { Injectable } from "@nestjs/common";
 import { GraphQLResolveInfo } from "graphql";
 import { reshapeRawRowsToNested } from "./reshape-rows.util";
-import { GRAPHQL_ENTITY_REGISTRY } from "./graphql-entity.registry";
+import { GRAPHQL_ENTITY_REGISTRY, type GraphqlEntityTarget } from "./graphql-entity.registry";
 import { getSelectionTree, SelectionTree } from "./selection-parser.util";
 import { buildQueryBuilderFromSelection, NestedWhere } from "./query-builder-from-selection.util";
 
@@ -14,7 +14,7 @@ export class DynamicGraphqlResolveService {
     args: A;
     take?: number;
     skip?: number;
-    entity: Function;
+    entity: GraphqlEntityTarget;
     returnTypeName?: string;
     graphqlTypeName: string;
     info: GraphQLResolveInfo;
@@ -47,12 +47,12 @@ export class DynamicGraphqlResolveService {
       graphqlTypeName,
       where: where(args) as unknown as NestedWhere,
       dataSource: this.dataSource,
-      entityClass: entity as new (...args: any[]) => any,
+      entityClass: entity,
       selectionTree: hasSelection ? selectionTree : { id: { name: "id", alias: "id", args: {}, fieldsByTypeName: {} } },
     });
 
     if (order && Object.keys(order).length > 0) {
-      const metadata = this.dataSource.getMetadata(entity as new (...args: any[]) => any);
+      const metadata = this.dataSource.getMetadata(entity);
       for (const [propOrColumn, dir] of Object.entries(order)) {
         const col = metadata.findColumnWithPropertyName(propOrColumn);
         const orderColumn = col ? `${rootAlias}.${col.databaseName}` : `${rootAlias}.${propOrColumn}`;

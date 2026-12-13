@@ -1,4 +1,4 @@
-import { DataSource } from "typeorm";
+import { DataSource, EntityTarget, ObjectLiteral } from "typeorm";
 import type { SelectionTree } from "./selection-parser.util";
 import { SelectQueryBuilder } from "typeorm/query-builder/SelectQueryBuilder";
 export interface AliasMeta {
@@ -9,7 +9,7 @@ export interface AliasMeta {
 }
 export interface BuildQueryResult {
     rootAlias: string;
-    qb: SelectQueryBuilder<any>;
+    qb: SelectQueryBuilder<ObjectLiteral>;
     aliasMetaList: AliasMeta[];
     rootPrimaryKeyNames: string[];
 }
@@ -19,9 +19,9 @@ export type NestedWhereValue = string | number | boolean | null | unknown[] | {
 export type NestedWhere = {
     [key: string]: NestedWhereValue;
 };
-export declare function buildQueryBuilderFromSelection<T>(params: {
+export declare function buildQueryBuilderFromSelection<T extends ObjectLiteral>(params: {
     dataSource: DataSource;
-    entityClass: new (...args: any[]) => T;
+    entityClass: EntityTarget<T>;
     graphqlTypeName: string;
     selectionTree: SelectionTree;
     rootAlias?: string;

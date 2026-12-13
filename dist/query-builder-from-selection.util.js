@@ -74,7 +74,7 @@ function ensureJoinsForWhere(qb, where, rootAlias, metadata, aliasMetaList, data
             continue;
         if (existingRelationKeys.has(key))
             continue;
-        const nestedTypeName = relation.inverseEntityMetadata?.name ?? relation.type?.name;
+        const nestedTypeName = relation.inverseEntityMetadata.name;
         const nestedEntity = graphql_entity_registry_2.GRAPHQL_ENTITY_REGISTRY.get(nestedTypeName) ?? relation.type;
         if (typeof nestedEntity !== "function")
             continue;
@@ -91,8 +91,11 @@ function ensureJoinsForWhere(qb, where, rootAlias, metadata, aliasMetaList, data
 }
 function buildQueryBuilderFromSelection(params) {
     const { dataSource, entityClass, graphqlTypeName, selectionTree, rootAlias = ROOT_ALIAS_DEFAULT, where = {}, } = params;
-    const metadata = dataSource.getMetadata(entityClass);
-    const repo = dataSource.getRepository(entityClass);
+    // T only types the caller's entity; rows are read raw, so the builder works over ObjectLiteral
+    // (TypeORM's SelectQueryBuilder<T> is invariant in T).
+    const target = entityClass;
+    const metadata = dataSource.getMetadata(target);
+    const repo = dataSource.getRepository(target);
     const qb = repo.createQueryBuilder(rootAlias);
     qb.select([]);
     const aliasMetaList = [];
@@ -134,7 +137,7 @@ function buildQueryBuilderFromSelection(params) {
                 entityPropertyNames.push(propName);
             }
             else if (relation && (relation.isManyToOne || relation.isOneToOne)) {
-                const nestedTypeName = relation.inverseEntityMetadata?.name ?? relation.type?.name;
+                const nestedTypeName = relation.inverseEntityMetadata.name;
                 const nestedEntity = graphql_entity_registry_2.GRAPHQL_ENTITY_REGISTRY.get(nestedTypeName) ?? relation.type;
                 if (typeof nestedEntity !== "function")
                     continue;
