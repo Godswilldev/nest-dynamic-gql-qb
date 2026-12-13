@@ -1,16 +1,22 @@
 # nest-dynamic-gql-qb
 
-A **generic layer** that turns the fields and relations a client requests in a GraphQL query into a **single, optimized TypeORM query**. Only requested columns and relations are selected and joined; raw rows are then reshaped into the nested structure the client expects.
+A **generic layer** that turns the fields and relations a client requests in a GraphQL query into **optimized TypeORM queries**: one query for the root rows and their to-one relations, plus **one batched query per requested list relation** (one-to-many, many-to-many). Only requested columns are selected; raw rows are reshaped into the nested structure the client expects. A request costs `1 + number of requested list relations` queries, whatever the number of rows.
 
-For **NestJS** + **TypeORM** + **GraphQL** (Apollo). This document explains the **problems** it solves, **how it works**, **how to get started**, and what you need to **watch out for** so you can use it correctly in your architecture.
+Optional **per-role field allowlists** restrict what each role may select, checked before any query runs.
+
+For **NestJS** + **TypeORM** + **GraphQL** (any driver that passes a standard `GraphQLResolveInfo`, e.g. Apollo or Mercurius). This document explains the **problems** it solves, **how it works**, **how to get started**, and what you need to **watch out for** so you can use it correctly in your architecture.
 
 ## Install
 
 ```bash
+bun add nest-dynamic-gql-qb
+# or
 npm install nest-dynamic-gql-qb
 ```
 
-Peer dependencies: `@nestjs/common`, `@nestjs/core`, `typeorm`, `graphql`, `graphql-parse-resolve-info` (install them in your app if not already present).
+Peer dependencies: `@nestjs/common` and `@nestjs/core` 11, `typeorm` 0.3, `graphql` 16, `graphql-parse-resolve-info` 4 (install them in your app if not already present). Node.js 20 or later.
+
+Tested against **PostgreSQL 16**. Paged list relations (`take`/`skip` on a list field) use `ROW_NUMBER() OVER (...)`, so the database must support window functions. Release notes: [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -22,6 +28,8 @@ Peer dependencies: `@nestjs/common`, `@nestjs/core`, `typeorm`, `graphql`, `grap
 4. [Getting started](#getting-started)
 5. [Configuration (registry and field mapping)](#configuration-registry-and-field-mapping)
 6. [Using the resolve service](#using-the-resolve-service)
+   - [List relations (one-to-many and many-to-many)](#list-relations-one-to-many-and-many-to-many)
+   - [Field allowlists per role](#field-allowlists-per-role)
 7. [What to pay attention to](#what-to-pay-attention-to)
 8. [Limitations and edge cases](#limitations-and-edge-cases)
 9. [How it works under the hood](#how-it-works-under-the-hood)
@@ -165,7 +173,8 @@ async usersDynamic(
   const page = Math.max(1, args.page ?? 1);
   const limit = Math.min(100, args.limit ?? 50);
 
-  const rows = await this.dynamicGraphqlResolveService.resolveEntity({
+  // The second type parameter types the rows; no cast needed.
+  return this.dynamicGraphqlResolveService.resolveEntity<UsersDynamicArgs, UserObject>({
     info,
     entity: User,
     graphqlTypeName: "UserObject",
@@ -180,7 +189,6 @@ async usersDynamic(
     take: limit,
     skip: (page - 1) * limit,
   });
-  return rows as unknown as UserObject[];
 }
 ```
 
@@ -231,7 +239,9 @@ When the module initializes (`onModuleInit`), it can **auto-register** every ent
 
 So for a `User` entity (metadata name `"User"`), both `"User"` and `"UserObject"` resolve to the `User` entity. No extra code needed if your GraphQL types are named `X` or `XObject`.
 
-### `forRoot({ overrides, fieldMap })`
+### `forRoot({ overrides, fieldMap, fieldAllowlists })`
+
+`fieldAllowlists` is described in [Field allowlists per role](#field-allowlists-per-role).
 
 Use **overrides** when a GraphQL type name does **not** follow `EntityName` or `EntityNameObject`:
 
@@ -518,10 +528,10 @@ The root entity always gets **base columns** selected (e.g. `id`, `createdAt`, `
 
 - **Use this** when you want a **single, optimized query** for list endpoints where the client chooses which fields and relations to load.
 - **Requires**: TypeORM entities, GraphQL types that mirror them, registry (auto or manual), and field map when names differ.
-- **Provide**: `info`, `entity`, `graphqlTypeName`, `where`, `args`; optionally `order`, `take`, `skip`.
+- **Provide**: `info`, `entity`, `graphqlTypeName`, `where`, `args`; optionally `order`, `take`, `skip`, `role` (required once allowlists are configured), `entityManager`.
 - **Watch out**: Registry and field mapping, property names for where/order (nested where supported), list relations need single-column keys, and `take` on lists is per parent.
 
-For a full working example, see the `usersDynamic` query in `apps/admin/src/user/admin-user.resolver.ts` and the query example in the “Getting started” section above.
+For a full working example, see the `usersDynamic` query in [Getting started](#getting-started). The integration tests in `test/` run real GraphQL queries through the service (list relations, allowlists) and are a good reference for expected shapes and query counts.
 
 ---
 
