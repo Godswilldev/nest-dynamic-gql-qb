@@ -12,10 +12,10 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.DynamicGraphqlResolveService = void 0;
 const typeorm_1 = require("typeorm");
 const common_1 = require("@nestjs/common");
-const reshape_rows_util_1 = require("@src/reshape-rows.util");
-const graphql_entity_registry_1 = require("@src/graphql-entity.registry");
-const selection_parser_util_1 = require("@src/selection-parser.util");
-const query_builder_from_selection_util_1 = require("@src/query-builder-from-selection.util");
+const reshape_rows_util_1 = require("./reshape-rows.util");
+const graphql_entity_registry_1 = require("./graphql-entity.registry");
+const selection_parser_util_1 = require("./selection-parser.util");
+const query_builder_from_selection_util_1 = require("./query-builder-from-selection.util");
 let DynamicGraphqlResolveService = class DynamicGraphqlResolveService {
     constructor(dataSource) {
         this.dataSource = dataSource;

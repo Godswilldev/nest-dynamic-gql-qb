@@ -1,6 +1,6 @@
 import { DataSource } from "typeorm";
 import { GraphQLResolveInfo } from "graphql";
-import { SelectionTree } from "@src/selection-parser.util";
+import { SelectionTree } from "./selection-parser.util";
 export declare class DynamicGraphqlResolveService {
     private readonly dataSource;
     constructor(dataSource: DataSource);

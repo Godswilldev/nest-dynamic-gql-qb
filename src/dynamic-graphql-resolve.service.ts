@@ -1,10 +1,10 @@
 import { DataSource } from "typeorm";
 import { Injectable } from "@nestjs/common";
 import { GraphQLResolveInfo } from "graphql";
-import { reshapeRawRowsToNested } from "@src/reshape-rows.util";
-import { GRAPHQL_ENTITY_REGISTRY } from "@src/graphql-entity.registry";
-import { getSelectionTree, SelectionTree } from "@src/selection-parser.util";
-import { buildQueryBuilderFromSelection, NestedWhere } from "@src/query-builder-from-selection.util";
+import { reshapeRawRowsToNested } from "./reshape-rows.util";
+import { GRAPHQL_ENTITY_REGISTRY } from "./graphql-entity.registry";
+import { getSelectionTree, SelectionTree } from "./selection-parser.util";
+import { buildQueryBuilderFromSelection, NestedWhere } from "./query-builder-from-selection.util";
 
 @Injectable()
 export class DynamicGraphqlResolveService {

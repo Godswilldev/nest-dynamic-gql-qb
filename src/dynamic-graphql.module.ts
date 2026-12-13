@@ -1,8 +1,8 @@
 import { DataSource } from "typeorm";
 export const DYNAMIC_GRAPHQL_OPTIONS = "DYNAMIC_GRAPHQL_OPTIONS";
-import { DynamicGraphqlResolveService } from "@src/dynamic-graphql-resolve.service";
+import { DynamicGraphqlResolveService } from "./dynamic-graphql-resolve.service";
 import { Module, Global, DynamicModule, OnModuleInit, Optional, Inject } from "@nestjs/common";
-import { autoRegisterEntities, DynamicGraphqlModuleOptions } from "@src/auto-register-entities.util";
+import { autoRegisterEntities, DynamicGraphqlModuleOptions } from "./auto-register-entities.util";
 
 @Global()
 @Module({ exports: [DynamicGraphqlResolveService], providers: [DynamicGraphqlResolveService] })

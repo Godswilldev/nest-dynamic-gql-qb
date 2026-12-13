@@ -1,4 +1,4 @@
-import type { AliasMeta } from "@src/query-builder-from-selection.util";
+import type { AliasMeta } from "./query-builder-from-selection.util";
 
 const GROUP_KEY_SEP = "\u0000";
 

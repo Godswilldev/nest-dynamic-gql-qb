@@ -1,5 +1,5 @@
 import { DataSource } from "typeorm";
-import type { SelectionTree } from "@src/selection-parser.util";
+import type { SelectionTree } from "./selection-parser.util";
 import { SelectQueryBuilder } from "typeorm/query-builder/SelectQueryBuilder";
 export interface AliasMeta {
     alias: string;

@@ -1,8 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.buildQueryBuilderFromSelection = buildQueryBuilderFromSelection;
-const graphql_entity_registry_1 = require("@src/graphql-entity.registry");
-const graphql_entity_registry_2 = require("@src/graphql-entity.registry");
+const graphql_entity_registry_1 = require("./graphql-entity.registry");
+const graphql_entity_registry_2 = require("./graphql-entity.registry");
 const ROOT_ALIAS_DEFAULT = "root";
 const BASE_ROOT_PROPERTY_NAMES = ["id", "createdAt", "updatedAt", "deletedAt", "rowId"];
 function getBaseRootSelectProperties(meta) {

@@ -1,9 +1,9 @@
 import { DataSource } from "typeorm";
 import { ResolveTree } from "graphql-parse-resolve-info";
-import type { SelectionTree } from "@src/selection-parser.util";
+import type { SelectionTree } from "./selection-parser.util";
 import { EntityMetadata } from "typeorm/metadata/EntityMetadata";
-import { getEntityPropertyName } from "@src/graphql-entity.registry";
-import { GRAPHQL_ENTITY_REGISTRY } from "@src/graphql-entity.registry";
+import { getEntityPropertyName } from "./graphql-entity.registry";
+import { GRAPHQL_ENTITY_REGISTRY } from "./graphql-entity.registry";
 import { SelectQueryBuilder } from "typeorm/query-builder/SelectQueryBuilder";
 
 export interface AliasMeta {
