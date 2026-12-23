@@ -1,6 +1,6 @@
 {
   "name": "nest-dynamic-gql-qb",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Turn a GraphQL selection into TypeORM queries: one query with leftJoin + addSelect for the root and its to-one relations, plus one batched query per list relation. NestJS + TypeORM + GraphQL.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

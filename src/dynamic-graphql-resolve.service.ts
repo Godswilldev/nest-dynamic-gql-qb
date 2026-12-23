@@ -109,7 +109,8 @@ export class DynamicGraphqlResolveService {
       for (const [propOrColumn, dir] of Object.entries(order)) {
         const col = metadata.findColumnWithPropertyName(propOrColumn);
         const orderColumn = col ? `${rootAlias}.${col.databaseName}` : `${rootAlias}.${propOrColumn}`;
-        qb.orderBy(orderColumn, dir);
+        // orderBy() replaces the whole ORDER BY; addOrderBy() appends, so every key applies in the order given.
+        qb.addOrderBy(orderColumn, dir);
       }
     }
     if (take != null) qb.limit(Number(take));

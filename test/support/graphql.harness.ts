@@ -15,6 +15,8 @@ const SCHEMA_SDL = /* GraphQL */ `
   enum SortDirection { ASC DESC }
 
   input EnvironmentOrder { id: SortDirection, name: SortDirection }
+  # GraphQL builds input objects in field-definition order, so this order is also the order of the sort keys.
+  input EnvironmentRootOrder { kind: SortDirection, name: SortDirection, id: SortDirection }
   input ServiceOrder { id: SortDirection, name: SortDirection, port: SortDirection, notAColumn: SortDirection }
   input DeploymentOrder { id: SortDirection, commitSha: SortDirection }
 
@@ -63,7 +65,7 @@ const SCHEMA_SDL = /* GraphQL */ `
   }
 
   type Query {
-    environments(take: Int, skip: Int): [EnvironmentObject!]!
+    environments(take: Int, skip: Int, order: EnvironmentRootOrder): [EnvironmentObject!]!
     countries: [CountryObject!]!
     tags: [TagObject!]!
     regions: [RegionObject!]!
@@ -73,6 +75,7 @@ const SCHEMA_SDL = /* GraphQL */ `
 interface PageArgs {
   readonly take?: number;
   readonly skip?: number;
+  readonly order?: Record<string, "ASC" | "DESC">;
 }
 
 /** What a caller types its rows as; proves the generic return type needs no cast at the call site. */
@@ -129,7 +132,7 @@ export async function createGraphqlHarness(options: GraphqlHarnessOptions = {}):
         entity: Environment,
         graphqlTypeName: "EnvironmentObject",
         where: () => ({}),
-        order: { id: "ASC" },
+        order: args.order ?? { id: "ASC" },
         take: args.take,
         skip: args.skip,
         ...access,
